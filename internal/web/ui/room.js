@@ -6433,6 +6433,9 @@ function renderStage() {
   // Attached once placed: LiveKit tells a video in the pop-out from where it sits then, and a hidden
   // page may not run its later visibility checks.
   for (const t of kept) {
+    // adaptiveStream's first update after attach() asks for the top layer, before the tile's size: a 160 × 90
+    // tile under a screen caps itself low first (030-AC6). No cap elsewhere: HIGH stops a screen share's size updates.
+    t.pub.setVideoQuality?.(big && row.includes(t) ? LivekitClient.VideoQuality.LOW : undefined);
     if (t.track === (t.pub.track || null)) continue;
     t.track?.detach(t.video);
     t.track = t.pub.track || null;

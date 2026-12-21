@@ -299,11 +299,16 @@ test('screen share', async ({ browser, request }) => {
   const cam = tile(b, '#stage-tiles', 'Alice');
   await expect(cam).toBeVisible();
   expect(await cam.boundingBox()).toMatchObject({ width: 160, height: 90 });
-  // 030-AC6: a 160 × 90 tile gets a low layer, and keeps it once the bandwidth estimate has ramped
-  // up: without adaptiveStream, the top layer (1280) arrives here within about 12 s.
+  // 030-AC6: a 160 × 90 tile gets a low layer from its first frame, and keeps it once the bandwidth
+  // estimate has ramped up: without adaptiveStream, the top layer (1280) arrives here within about 12 s.
   const camWidth = async () => (await remoteVideo(b)).find((v) => v.source === 'camera')?.width || 0;
-  // The first frames may come on the top layer, before the SFU hears the tile's size.
-  await expect.poll(async () => { const w = await camWidth(); return w > 0 && w <= 640; }, { timeout: 10_000 }).toBe(true);
+  // The tile caps itself low before attach(): adaptiveStream's first update, sent before the tile's
+  // size, asks for the top layer, which a slow runner received (#126). videoQuality hides a HIGH cap.
+  const cap = (source) => b.evaluate((s) => LivekitClient.VideoQuality[[...voice.remoteParticipants.values()].map((p) => p.getTrackPublication(s)).find(Boolean).requestedMaxQuality] ?? 'none', source);
+  expect(await cap('camera')).toBe('LOW');
+  // The large screen has no cap: it has no HIGH layer, and a HIGH cap would stop its size updates.
+  expect(await cap('screen_share')).toBe('none');
+  await expect.poll(camWidth).toBeGreaterThan(0);
   for (let i = 0; i < 15; i++) {
     expect(await camWidth()).toBeLessThanOrEqual(640);
     await b.waitForTimeout(1000);
@@ -322,6 +327,8 @@ test('screen share', async ({ browser, request }) => {
   await expect(videoButton(b)).toHaveText('Video 1');
   // Back to the grid: the camera tile is no longer 160 px wide.
   await expect.poll(async () => (await cam.boundingBox()).width).toBeGreaterThan(160);
+  // Its low cap goes with the row: adaptiveStream sizes the grid tile.
+  expect(await cap('camera')).toBe('none');
   await b.screenshot({ path: `${shots}/stage-grid.png` });
 
   await a.evaluate(() => { window.screenRefusal = 'NotAllowedError'; });
